@@ -1,0 +1,129 @@
+<!doctype html><html lang="hi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Book Engine</title>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Serif:wght@400;700&family=Noto+Serif+Devanagari:wght@400;700&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,sans-serif;background:#fff;color:#111}
+#app{max-width:420px;margin:auto;padding:12px;text-align:center}
+input,textarea,select,button{font:inherit;border:2px solid #187bfd;border-radius:4px;padding:10px;background:#fff;color:#111}
+input,textarea{width:100%;margin:6px 0;text-align:center}
+.row{display:flex;gap:8px;justify-content:space-between;margin:8px 0}.row>*{flex:1}
+.top select{flex:0 0 46%;border-radius:40px}
+.chips{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;font-size:12px}
+.chips span{border:1px solid #187bfd;border-radius:30px;padding:10px 2px}
+.chips .on{background:#ffd54a}.chips .done{background:#187bfd;color:#fff}
+.line{width:2px;height:18px;background:#333;margin:auto}
+#gen{display:block;margin:18px 0 0 auto;border-color:#f4330f;width:50%}
+#status,#report{white-space:pre-wrap;font-size:13px;text-align:left}
+#book{font-family:'Noto Serif','Noto Serif Devanagari',serif;text-align:left}
+.page{width:var(--w);height:var(--h);padding:.7in .5in .65in .625in;position:relative;background:#fff;color:#000;border:1px solid #ccc;margin:8px auto;break-after:page;overflow:hidden}
+.page:nth-child(even){padding-left:.5in;padding-right:.625in}
+.body{height:100%;overflow:hidden;font-size:11.5pt;line-height:1.55;text-align:justify}
+.body p{margin:0 0 .5em}.body h1{font-size:18pt;margin:.6em 0;text-align:left}.body h2{font-size:13pt;margin:.5em 0;text-align:left}
+.hd,.ft{position:absolute;left:0;right:0;text-align:center;font-size:8.5pt}.hd{top:.3in}.ft{bottom:.25in}
+.cover{display:flex;align-items:center;justify-content:center;font-size:30pt;font-weight:700}
+#view{overflow:auto;max-height:80vh}#view #book{zoom:.6}
+@media print{#app>*:not(#view){display:none}#app{max-width:none;padding:0;margin:0}#view{display:block!important;max-height:none;overflow:visible}#view #book{zoom:1}.page{margin:0;border:0}}
+</style></head><body><div id="app">
+<div class="chips" id="models"><span>Claude</span><span>Gemini</span></div>
+<h3>Bot Framework</h3><div class="chips" id="steps"></div>
+<div class="row top"><select id="lang"><option>Hindi</option><option>English</option><option>Hinglish</option><option>Bengali</option><option>Marathi</option></select>
+<select id="size"><option>6x9</option><option>5x8</option><option>5.5x8.5</option><option>8.5x11</option></select></div>
+<input id="title" placeholder="Book title / Enter text">
+<textarea id="details" rows="4" placeholder="Book details: audience, tone, extra instructions"></textarea>
+<div class="row"><button id="reset">Data reset</button><button id="kdp">Amazon KDP guideline analytics</button></div>
+<div class="line"></div><button id="prev" style="width:60%">Preview PDF</button><div class="line"></div><button id="down" style="width:80%">Download PDF</button>
+<button id="gen">Generate</button>
+<p id="status"></p><div id="report"></div>
+<details><summary>API settings</summary>
+<input id="gkey" type="password" placeholder="Gemini API key (ज़रूरी: research)">
+<input id="gmodel" placeholder="Gemini model ID">
+<input id="ckey" type="password" placeholder="Claude API key (optional: writing)">
+<input id="cmodel" value="claude-sonnet-5-6"></details>
+<div id="view" style="display:none"><style id="pg"></style><div id="book"></div></div>
+</div>
+<script>
+const AUTHOR='SUJOY',TARGET=100,$=id=>document.getElementById(id);
+const NAMES=['Input','Channels','Devices','Cognitive','Knowledge','Skills','APIs','PDF'];
+let S,run=0;
+const fresh=()=>({title:'',chapters:[],seen:[],research:null,pages:0,removed:0});S=fresh();
+function step(n){$('steps').innerHTML=NAMES.map((x,i)=>`<span class="${i<n?'done':i==n?'on':''}">${x}</span>`).join('')}step(-1);
+const say=t=>$('status').textContent=t;
+for(const k of ['gkey','ckey','gmodel','cmodel']){try{$(k).value=localStorage[k]||$(k).value}catch{}$(k).onchange=()=>{try{localStorage[k]=$(k).value.trim()}catch{}}}
+
+async function post(url,headers,body){
+ for(let i=0;;i++){const r=await fetch(url,{method:'POST',headers:{'content-type':'application/json',...headers},body:JSON.stringify(body)});
+  if(r.ok)return r.json();
+  if(i<4&&(r.status==429||r.status>=500)){await new Promise(f=>setTimeout(f,15000*(i+1)));continue}
+  throw Error(r.status+' '+(await r.text()).slice(0,300))}}
+async function llm(prompt,{search,writer}={}){
+ if(writer&&$('ckey').value){const d=await post('https://api.anthropic.com/v1/messages',{'x-api-key':$('ckey').value,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},{model:$('cmodel').value,max_tokens:8000,messages:[{role:'user',content:prompt}]});
+  return d.content.map(c=>c.text||'').join('')}
+ if(!$('gkey').value||!$('gmodel').value)throw Error('API settings में Gemini key और model ID भरें');
+ const d=await post(`https://generativelanguage.googleapis.com/v1beta/models/${$('gmodel').value}:generateContent`,{'x-goog-api-key':$('gkey').value},{contents:[{parts:[{text:prompt}]}],...(search&&{tools:[{google_search:{}}]})});
+ return d.candidates?.[0]?.content?.parts?.map(p=>p.text||'').join('')||''}
+async function json(p,o){for(let i=0;i<3;i++){const t=await llm(p+'\nReturn ONLY valid JSON.',o);try{return JSON.parse(t.slice(t.indexOf('{'),t.lastIndexOf('}')+1))}catch{}}throw Error('AI ने सही JSON नहीं दिया')}
+
+const grams=s=>{const w=s.toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu)||[],g=new Set();for(let i=0;i<=Math.max(0,w.length-4);i++)g.add(w.slice(i,i+4).join(' '));return g};
+function unique(paras){return paras.map(p=>(p.match(/[^.!?।]+[.!?।]+["'”’]*|[^.!?।]+$/g)||[]).filter(s=>{const g=grams(s);if(s.trim().length<25)return true;
+  const dup=S.seen.some(o=>{let c=0;g.forEach(x=>o.has(x)&&c++);return c/Math.min(g.size,o.size)>.5});
+  if(dup){S.removed++;return false}S.seen.push(g);return true}).join('').trim()).filter(Boolean)}
+
+async function write(ch,focus,lang,id){
+ const d=await json(`You are a professional ${lang} book author and proofreader.
+Book: ${S.title}. Reader notes: ${$('details').value}
+Chapter: ${ch.title}. Write ONLY about: ${focus}
+Facts reserved for this chapter: ${JSON.stringify(ch.facts)}
+Already covered elsewhere (do not restate): ${S.chapters.map(c=>c.title+': '+c.covered.join('; ')).join(' | ')}
+Rules: write entirely in ${lang} with correct spelling and grammar; re-read and fix wrong words before answering. 900-1200 words. New information in every paragraph. No repeated openings, no summary endings, no invented quotes, numbers or sources. Label legend or belief as such. No copyright notices, disclaimers or AI remarks.
+JSON: {"sections":[{"heading":"","paragraphs":[""]}],"covered":["short point"]}`,{writer:true});
+ if(id!=run)return;
+ for(const s of d.sections){const ps=unique(s.paragraphs);if(ps.length)ch.sections.push({heading:s.heading,paragraphs:ps})}
+ ch.covered.push(...(d.covered||[]))}
+
+function paginate(){
+ const [w,h]=$('size').value.split('x');
+ $('pg').textContent=`#book{--w:${w}in;--h:${h}in}@page{size:${w}in ${h}in;margin:0}`;
+ $('view').style.display='block';const book=$('book');book.style.zoom=1;book.innerHTML='';
+ const page=(cls='')=>{const p=document.createElement('div');p.className='page';p.innerHTML=`<div class="body ${cls}"></div>`;book.append(p);return p.firstChild};
+ page('cover').textContent=AUTHOR;
+ const toc=page();const tocLines=S.chapters.map(c=>{const e=document.createElement('p');e.textContent=c.title;toc.append(e);return e});
+ let b=page();const over=()=>b.scrollHeight>b.clientHeight;
+ const add=(tag,text)=>{let e=document.createElement(tag);e.textContent=text;b.append(e);
+  if(tag!='p'){if(b.scrollHeight>b.clientHeight-50){e.remove();b=page();b.append(e)}return e}
+  const first=e;while(over()){const words=e.textContent.split(' ');let lo=0,hi=words.length;
+   while(lo<hi){const m=(lo+hi+1)>>1;e.textContent=words.slice(0,m).join(' ');over()?hi=m-1:lo=m}
+   if(!lo&&b.children.length==1)break;
+   e.textContent=words.slice(0,lo).join(' ');if(!lo)e.remove();b=page();e=document.createElement('p');e.textContent=words.slice(lo).join(' ');b.append(e)}
+  return first};
+ S.chapters.forEach((c,i)=>{const hd=add('h1',c.title);tocLines[i].textContent+=' — '+([...book.children].indexOf(hd.closest('.page'))+1);
+  c.sections.forEach(s=>{add('h2',s.heading);s.paragraphs.forEach(x=>add('p',x))})});
+ [...book.children].slice(2).forEach((p,i)=>p.insertAdjacentHTML('beforeend',`<div class="hd"></div><div class="ft">${i+3}</div>`));
+ book.querySelectorAll('.hd').forEach(e=>e.textContent=S.title);
+ S.pages=book.children.length;book.style.zoom='';return S.pages}
+
+$('gen').onclick=async()=>{
+ const id=++run;S=fresh();$('book').innerHTML='';$('report').textContent='';S.title=$('title').value.trim();if(!S.title)return say('पहले title लिखें');
+ const lang=$('lang').value;$('gen').disabled=true;
+ try{step(1);say('इंटरनेट से रिसर्च…');
+  S.research=await json(`Research the topic "${S.title}" with web search. Notes: ${$('details').value}. Cover public/social narrative, historical, scriptural or scientific record, myth vs fact, audience interest. Give at least 40 distinct facts with source names.
+JSON: {"narrative":[],"myth_vs_fact":[],"audience":[],"facts":[""]}`,{search:true});
+  if(id!=run)return;step(3);say('Chapter blueprint…');
+  const plan=await json(`Plan a ${TARGET}-page ${lang} book "${S.title}" from this research: ${JSON.stringify(S.research)}. Notes: ${$('details').value}.
+14 chapters (first is a preface), each with a clearly different angle, 4 non-overlapping subtopics, and its own facts (no fact in two chapters). Correct ${lang} titles.
+JSON: {"chapters":[{"title":"","subtopics":[""],"facts":[""]}]}`);
+  if(id!=run)return;S.chapters=plan.chapters.map(c=>({...c,sections:[],covered:[]}));step(5);
+  for(const [i,c] of S.chapters.entries()){for(let j=0;j<c.subtopics.length;j+=2){say(`Chapter ${i+1}/${S.chapters.length} लिख रहा है…`);await write(c,c.subtopics.slice(j,j+2).join('; '),lang,id);if(id!=run)return}}
+  await document.fonts.ready;
+  for(let n=0;n<30&&paginate()<TARGET;n++){const c=S.chapters[n%S.chapters.length];say(`${S.pages}/${TARGET} पेज, नई सामग्री जोड़ रहा है…`);await write(c,'a new angle not yet covered: examples, context or analysis',lang,id);if(id!=run)return}
+  step(8);say(`तैयार: ${paginate()} पेज। हटाए गए दोहराव: ${S.removed}`);
+ }catch(e){if(id==run)say('रुक गया: '+e.message)}finally{if(id==run)$('gen').disabled=false}};
+
+$('reset').onclick=()=>{run++;S=fresh();$('book').innerHTML='';$('view').style.display='none';$('title').value=$('details').value='';$('report').textContent='';$('gen').disabled=false;step(-1);say('पिछली किताब का data साफ़ हो गया')};
+$('prev').onclick=async()=>{if(!S.chapters.length)return say('पहले Generate करें');await document.fonts.ready;say(paginate()+' पेज');$('view').scrollIntoView()};
+$('down').onclick=async()=>{if(!S.chapters.length)return say('पहले Generate करें');await document.fonts.ready;paginate();print()};
+$('size').onchange=()=>S.chapters.length&&paginate();
+$('kdp').onclick=async()=>{if(!S.chapters.length)return say('पहले Generate करें');say('KDP जाँच…');
+ try{const r=await json(`Check this manuscript for Amazon KDP risks using current KDP guidelines: trademark/copyright, misleading medical, financial or religious claims, wrong words. Answer in Hindi.
+Title: ${S.title}. Text: ${JSON.stringify(S.chapters.map(c=>({t:c.title,s:c.sections}))).slice(0,150000)}
+JSON: {"risks":[""],"fixes":[""]}`,{search:true});
+ $('report').textContent=`पेज: ${paginate()}\nTrim: ${$('size').value} in, margins 0.5–0.7 in\nTOC: है\nहटाए गए दोहराव: ${S.removed}\n\nजोखिम:\n• ${r.risks.join('\n• ')}\n\nसुधार:\n• ${r.fixes.join('\n• ')}`;say('')}catch(e){say(e.message)}};
+</script></body></html>
