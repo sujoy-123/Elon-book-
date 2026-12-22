@@ -1,18 +1,23 @@
 <!doctype html><html lang="hi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Book Engine</title>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Serif:wght@400;700&family=Noto+Serif+Devanagari:wght@400;700&display=swap" rel="stylesheet">
 <style>
-*{box-sizing:border-box}body{margin:0;font-family:system-ui,sans-serif;background:#fff;color:#111}
-#app{max-width:420px;margin:auto;padding:12px;text-align:center}
-input,textarea,select,button{font:inherit;border:2px solid #187bfd;border-radius:4px;padding:10px;background:#fff;color:#111}
-input,textarea{width:100%;margin:6px 0;text-align:center}
-.row{display:flex;gap:8px;justify-content:space-between;margin:8px 0}.row>*{flex:1}
-.top select{flex:0 0 46%;border-radius:40px}
-.chips{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;font-size:12px}
-.chips span{border:1px solid #187bfd;border-radius:30px;padding:10px 2px}
-.chips .on{background:#ffd54a}.chips .done{background:#187bfd;color:#fff}
-.line{width:2px;height:18px;background:#333;margin:auto}
-#gen{display:block;margin:18px 0 0 auto;border-color:#f4330f;width:50%}
-#status,#report{white-space:pre-wrap;font-size:13px;text-align:left}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,sans-serif;background:#0b111b;color:#eef2ff}
+#app{max-width:430px;margin:auto;padding:12px}
+input,textarea,select,button{font:inherit;border:1px solid #34405a;border-radius:12px;padding:12px;background:#151d2b;color:#eef2ff}
+input,textarea{width:100%;margin:6px 0}
+.row{display:flex;gap:10px;margin:8px 0}.row>*{flex:1;min-width:0}
+.card{background:#18202f;border:1px solid #2e3950;border-radius:18px;padding:12px;margin:10px 0}
+#models button.sel{border-color:#22d3ee;background:#27305a}
+h3{text-align:center;font-size:15px;margin:4px 0 10px}
+#steps{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+#steps button{border-radius:40px;font-size:12px;padding:12px 4px}
+#steps button.on{border-color:#22d3ee;box-shadow:0 0 12px #22d3ee}#steps button.done{background:#2b3a8c}
+#gen{width:100%;border:0;color:#fff;font-weight:700;background:linear-gradient(90deg,#5b3df5,#19d3f0)}
+#gen:disabled{opacity:.5}
+.bar{position:sticky;bottom:0;background:#18202f;border-radius:18px;padding:10px;display:flex;gap:10px;z-index:2}.bar>*{flex:1}
+#down{background:#1769d1;border:0}
+#status,#report{white-space:pre-wrap;font-size:13px}
+@media print{body{background:#fff}}
 #book{font-family:'Noto Serif','Noto Serif Devanagari',serif;text-align:left}
 .page{width:var(--w);height:var(--h);padding:.7in .5in .65in .625in;position:relative;background:#fff;color:#000;border:1px solid #ccc;margin:8px auto;break-after:page;overflow:hidden}
 .page:nth-child(even){padding-left:.5in;padding-right:.625in}
@@ -23,16 +28,15 @@ input,textarea{width:100%;margin:6px 0;text-align:center}
 #view{overflow:auto;max-height:80vh}#view #book{zoom:.6}
 @media print{#app>*:not(#view){display:none}#app{max-width:none;padding:0;margin:0}#view{display:block!important;max-height:none;overflow:visible}#view #book{zoom:1}.page{margin:0;border:0}}
 </style></head><body><div id="app">
-<div class="chips" id="models"><span>Claude</span><span>Gemini</span></div>
-<h3>Bot Framework</h3><div class="chips" id="steps"></div>
-<div class="row top"><select id="lang"><option>Hindi</option><option>English</option><option>Hinglish</option><option>Bengali</option><option>Marathi</option></select>
-<select id="size"><option>6x9</option><option>5x8</option><option>5.5x8.5</option><option>8.5x11</option></select></div>
-<input id="title" placeholder="Book title / Enter text">
-<textarea id="details" rows="4" placeholder="Book details: audience, tone, extra instructions"></textarea>
-<div class="row"><button id="reset">Data reset</button><button id="kdp">Amazon KDP guideline analytics</button></div>
-<div class="line"></div><button id="prev" style="width:60%">Preview PDF</button><div class="line"></div><button id="down" style="width:80%">Download PDF</button>
-<button id="gen">Generate</button>
+<div class="card row" id="models"><button class="sel">Gemini</button><button>Claude</button></div>
+<div class="card"><h3>Bot Framework &amp; Research Orchestrator</h3><div id="steps"></div></div>
+<div class="row"><select id="lang" aria-label="Language"><option>Hindi</option><option>English</option><option>Hinglish</option><option>Bengali</option><option>Marathi</option></select>
+<select id="size" aria-label="Book size"><option>6x9</option><option>5x8</option><option>5.5x8.5</option><option>7x10</option><option>8.5x11</option></select></div>
+<div class="card">Book title<input id="title" placeholder="Enter book title">Book details<textarea id="details" rows="5" placeholder="Book details"></textarea>
+<div class="row"><button id="reset">Data Reset</button><button id="kdp">Amazon KDP Guideline Analytics</button></div>
+<button id="gen">Generate Book</button></div>
 <p id="status"></p><div id="report"></div>
+<div class="bar"><button id="prev">Preview PDF</button><button id="down">Download PDF</button></div>
 <details><summary>API settings</summary>
 <input id="gkey" type="password" placeholder="Gemini API key (ज़रूरी: research)">
 <input id="gmodel" placeholder="Gemini model ID">
@@ -42,10 +46,14 @@ input,textarea{width:100%;margin:6px 0;text-align:center}
 </div>
 <script>
 const AUTHOR='SUJOY',TARGET=100,$=id=>document.getElementById(id);
-const NAMES=['Input','Channels','Devices','Cognitive','Knowledge','Skills','APIs','PDF'];
+const NAMES=['Research','Fact check','Blueprint','Writing','Page fill','PDF'];
+let W='Gemini';
 let S,run=0;
-const fresh=()=>({title:'',chapters:[],seen:[],research:null,pages:0,removed:0});S=fresh();
-function step(n){$('steps').innerHTML=NAMES.map((x,i)=>`<span class="${i<n?'done':i==n?'on':''}">${x}</span>`).join('')}step(-1);
+const fresh=()=>({title:'',chapters:[],seen:[],research:null,pages:0,removed:0,sources:[]});S=fresh();
+function info(i){const r=S.research||{};$('report').textContent=[
+ ['रिसर्च:',...(r.narrative||[]),'स्रोत:',...S.sources],['जाँचे हुए तथ्य:',...(r.facts||[])],['Chapters:',...S.chapters.map(c=>c.title)],
+ ['लिखे chapters: '+S.chapters.filter(c=>c.sections.length).length,'हटाए दोहराव: '+S.removed],['पेज: '+S.pages],['Preview PDF दबाएँ']][i].join('\n')}
+function step(n){$('steps').innerHTML='';NAMES.forEach((x,i)=>{const e=document.createElement('button');e.textContent=x;e.className=i<n?'done':i==n?'on':'';e.onclick=()=>info(i);$('steps').append(e)})}
 const say=t=>$('status').textContent=t;
 for(const k of ['gkey','ckey','gmodel','cmodel']){try{$(k).value=localStorage[k]||$(k).value}catch{}$(k).onchange=()=>{try{localStorage[k]=$(k).value.trim()}catch{}}}
 
@@ -55,10 +63,12 @@ async function post(url,headers,body){
   if(i<4&&(r.status==429||r.status>=500)){await new Promise(f=>setTimeout(f,15000*(i+1)));continue}
   throw Error(r.status+' '+(await r.text()).slice(0,300))}}
 async function llm(prompt,{search,writer}={}){
- if(writer&&$('ckey').value){const d=await post('https://api.anthropic.com/v1/messages',{'x-api-key':$('ckey').value,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},{model:$('cmodel').value,max_tokens:8000,messages:[{role:'user',content:prompt}]});
+ if(writer&&W=='Claude'){if(!$('ckey').value)throw Error('Claude key भरें, या ऊपर Gemini चुनें');const d=await post('https://api.anthropic.com/v1/messages',{'x-api-key':$('ckey').value,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},{model:$('cmodel').value,max_tokens:8000,messages:[{role:'user',content:prompt}]});
   return d.content.map(c=>c.text||'').join('')}
  if(!$('gkey').value||!$('gmodel').value)throw Error('API settings में Gemini key और model ID भरें');
  const d=await post(`https://generativelanguage.googleapis.com/v1beta/models/${$('gmodel').value}:generateContent`,{'x-goog-api-key':$('gkey').value},{contents:[{parts:[{text:prompt}]}],...(search&&{tools:[{google_search:{}}]})});
+ if(search){const g=d.candidates?.[0]?.groundingMetadata?.groundingChunks||[];if(!g.length)throw Error('वेब रिसर्च नहीं हुई, इसलिए किताब रोकी गई। दोबारा Generate करें या दूसरा Gemini model चुनें');
+  S.sources=[...new Set([...S.sources,...g.map(c=>c.web?.title).filter(Boolean)])]}
  return d.candidates?.[0]?.content?.parts?.map(p=>p.text||'').join('')||''}
 async function json(p,o){for(let i=0;i<3;i++){const t=await llm(p+'\nReturn ONLY valid JSON.',o);try{return JSON.parse(t.slice(t.indexOf('{'),t.lastIndexOf('}')+1))}catch{}}throw Error('AI ने सही JSON नहीं दिया')}
 
@@ -103,23 +113,27 @@ function paginate(){
 $('gen').onclick=async()=>{
  const id=++run;S=fresh();$('book').innerHTML='';$('report').textContent='';S.title=$('title').value.trim();if(!S.title)return say('पहले title लिखें');
  const lang=$('lang').value;$('gen').disabled=true;
- try{step(1);say('इंटरनेट से रिसर्च…');
+ try{step(0);say('इंटरनेट से रिसर्च…');
   S.research=await json(`Research the topic "${S.title}" with web search. Notes: ${$('details').value}. Cover public/social narrative, historical, scriptural or scientific record, myth vs fact, audience interest. Give at least 40 distinct facts with source names.
 JSON: {"narrative":[],"myth_vs_fact":[],"audience":[],"facts":[""]}`,{search:true});
-  if(id!=run)return;step(3);say('Chapter blueprint…');
+  if(id!=run)return;step(1);say('तथ्यों की जाँच…');
+  const v=await json(`Verify each of these claims about "${S.title}" with web search. Drop unsupported ones; label legend or belief as such. ${JSON.stringify(S.research.facts)}
+JSON: {"facts":[""]}`,{search:true});
+  if(id!=run)return;if(!v.facts?.length)throw Error('कोई तथ्य पक्का नहीं हुआ');S.research.facts=v.facts;step(2);say('Chapter blueprint…');
   const plan=await json(`Plan a ${TARGET}-page ${lang} book "${S.title}" from this research: ${JSON.stringify(S.research)}. Notes: ${$('details').value}.
 14 chapters (first is a preface), each with a clearly different angle, 4 non-overlapping subtopics, and its own facts (no fact in two chapters). Correct ${lang} titles.
 JSON: {"chapters":[{"title":"","subtopics":[""],"facts":[""]}]}`);
-  if(id!=run)return;S.chapters=plan.chapters.map(c=>({...c,sections:[],covered:[]}));step(5);
+  if(id!=run)return;S.chapters=plan.chapters.map(c=>({...c,sections:[],covered:[]}));step(3);
   for(const [i,c] of S.chapters.entries()){for(let j=0;j<c.subtopics.length;j+=2){say(`Chapter ${i+1}/${S.chapters.length} लिख रहा है…`);await write(c,c.subtopics.slice(j,j+2).join('; '),lang,id);if(id!=run)return}}
-  await document.fonts.ready;
+  await document.fonts.ready;step(4);
   for(let n=0;n<30&&paginate()<TARGET;n++){const c=S.chapters[n%S.chapters.length];say(`${S.pages}/${TARGET} पेज, नई सामग्री जोड़ रहा है…`);await write(c,'a new angle not yet covered: examples, context or analysis',lang,id);if(id!=run)return}
-  step(8);say(`तैयार: ${paginate()} पेज। हटाए गए दोहराव: ${S.removed}`);
+  step(6);say(`तैयार: ${paginate()} पेज। हटाए गए दोहराव: ${S.removed}`);
  }catch(e){if(id==run)say('रुक गया: '+e.message)}finally{if(id==run)$('gen').disabled=false}};
 
 $('reset').onclick=()=>{run++;S=fresh();$('book').innerHTML='';$('view').style.display='none';$('title').value=$('details').value='';$('report').textContent='';$('gen').disabled=false;step(-1);say('पिछली किताब का data साफ़ हो गया')};
 $('prev').onclick=async()=>{if(!S.chapters.length)return say('पहले Generate करें');await document.fonts.ready;say(paginate()+' पेज');$('view').scrollIntoView()};
-$('down').onclick=async()=>{if(!S.chapters.length)return say('पहले Generate करें');await document.fonts.ready;paginate();print()};
+$('down').onclick=async()=>{if(!S.chapters.length)return say('पहले Generate करें');await document.fonts.ready;$('down').textContent=`Download PDF (${paginate()} पेज)`;print()};
+[...$('models').children].forEach(b=>b.onclick=()=>{W=b.textContent;[...$('models').children].forEach(x=>x.className=x==b?'sel':'')});
 $('size').onchange=()=>S.chapters.length&&paginate();
 $('kdp').onclick=async()=>{if(!S.chapters.length)return say('पहले Generate करें');say('KDP जाँच…');
  try{const r=await json(`Check this manuscript for Amazon KDP risks using current KDP guidelines: trademark/copyright, misleading medical, financial or religious claims, wrong words. Answer in Hindi.
