@@ -16,6 +16,7 @@ h3{text-align:center;font-size:15px;margin:4px 0 10px}
 #gen:disabled{opacity:.5}
 .bar{position:sticky;bottom:0;background:#18202f;border-radius:18px;padding:10px;display:flex;gap:10px;z-index:2}.bar>*{flex:1}
 #down{background:#1769d1;border:0}
+#pbar{width:100%;height:8px;accent-color:#19d3f0}#pgs{font-size:13px;text-align:center}
 #status,#report{white-space:pre-wrap;font-size:13px}
 @media print{body{background:#fff}}
 #book{font-family:'Noto Serif','Noto Serif Devanagari',serif;text-align:left}
@@ -29,13 +30,13 @@ h3{text-align:center;font-size:15px;margin:4px 0 10px}
 @media print{#app>*:not(#view){display:none}#app{max-width:none;padding:0;margin:0}#view{display:block!important;max-height:none;overflow:visible}#view #book{zoom:1}.page{margin:0;border:0}}
 </style></head><body><div id="app">
 <div class="card row" id="models"><button class="sel">Gemini</button><button>Claude</button></div>
-<div class="card"><h3>Bot Framework &amp; Research Orchestrator</h3><div id="steps"></div></div>
+<div class="card"><h3>Sujoy Research Agent<br><small>रिसर्च • जाँच • एनालिटिक्स • लेखन</small></h3><div id="steps"></div></div>
 <div class="row"><select id="lang" aria-label="Language"><option>Hindi</option><option>English</option><option>Hinglish</option><option>Bengali</option><option>Marathi</option></select>
 <select id="size" aria-label="Book size"><option>6x9</option><option>5x8</option><option>5.5x8.5</option><option>7x10</option><option>8.5x11</option></select></div>
-<div class="card">Book title<input id="title" placeholder="Enter book title">Book details<textarea id="details" rows="5" placeholder="Book details"></textarea>
+<div class="card">Book title<input id="title" placeholder="Enter book title">Book details<textarea id="details" rows="14" placeholder="अपनी 20 लाइनें यहाँ लिखें: हर लाइन में एक बात, जो किताब में चाहिए"></textarea>
 <div class="row"><button id="reset">Data Reset</button><button id="kdp">Amazon KDP Guideline Analytics</button></div>
 <button id="gen">Generate Book</button></div>
-<p id="status"></p><div id="report"></div>
+<progress id="pbar" max="100" value="0"></progress><div id="pgs">0 / 100 पेज, बाकी 100</div><p id="status"></p><div id="report"></div>
 <div class="bar"><button id="prev">Preview PDF</button><button id="down">Download PDF</button></div>
 <details><summary>API settings</summary>
 <input id="gkey" type="password" placeholder="Gemini API key (ज़रूरी: research)">
@@ -50,11 +51,20 @@ const NAMES=['Research','Fact check','Blueprint','Writing','Page fill','PDF'];
 let W='Gemini';
 let S,run=0;
 const fresh=()=>({title:'',chapters:[],seen:[],research:null,pages:0,removed:0,sources:[]});S=fresh();
+const KEY='bookState1';let lock=null;
+function save(){try{const o={...S,seen:[],lang:$('lang').value,size:$('size').value,details:$('details').value,done:S.done||false};localStorage[KEY]=JSON.stringify(o)}catch{}}
+function rebuildSeen(){S.seen=[];S.chapters.forEach(c=>c.sections.forEach(x=>x.paragraphs.forEach(p=>S.seen.push(grams(p)))))}
+async function hold(){try{lock=await navigator.wakeLock?.request('screen')}catch{}}
+function release(){try{lock?.release()}catch{};lock=null}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState=='visible'&&$('gen').disabled)hold()});
 function info(i){const r=S.research||{};$('report').textContent=[
  ['रिसर्च:',...(r.narrative||[]),'स्रोत:',...S.sources],['जाँचे हुए तथ्य:',...(r.facts||[])],['Chapters:',...S.chapters.map(c=>c.title)],
  ['लिखे chapters: '+S.chapters.filter(c=>c.sections.length).length,'हटाए दोहराव: '+S.removed],['पेज: '+S.pages],['Preview PDF दबाएँ']][i].join('\n')}
 function step(n){$('steps').innerHTML='';NAMES.forEach((x,i)=>{const e=document.createElement('button');e.textContent=x;e.className=i<n?'done':i==n?'on':'';e.onclick=()=>info(i);$('steps').append(e)})}
 const say=t=>$('status').textContent=t;
+function prog(base){let n=0;if(S.chapters.some(c=>c.sections.length)){const d=$('view').style.display;n=paginate();$('view').style.display=d}
+ $('pbar').value=base??Math.min(100,15+Math.round(85*n/TARGET));$('pgs').textContent=`${n} / ${TARGET} पेज, बाकी ${Math.max(0,TARGET-n)}`}
+async function pool(items,fn){let i=0,err;await Promise.all([0,1,2].map(async()=>{while(i<items.length&&!err)try{await fn(items[i++])}catch(e){err=e}}));if(err)throw err}
 for(const k of ['gkey','ckey','gmodel','cmodel']){try{$(k).value=localStorage[k]||$(k).value}catch{}$(k).onchange=()=>{try{localStorage[k]=$(k).value.trim()}catch{}}}
 
 async function post(url,headers,body){
@@ -82,12 +92,15 @@ async function write(ch,focus,lang,id){
 Book: ${S.title}. Reader notes: ${$('details').value}
 Chapter: ${ch.title}. Write ONLY about: ${focus}
 Facts reserved for this chapter: ${JSON.stringify(ch.facts)}
-Already covered elsewhere (do not restate): ${S.chapters.map(c=>c.title+': '+c.covered.join('; ')).join(' | ')}
+Topics belonging to other chapters (never write about them): ${S.chapters.filter(c=>c!=ch).map(c=>c.title+': '+c.subtopics.join('; ')).join(' | ')}
+Already written (do not restate): ${S.chapters.map(c=>c.title+': '+c.covered.join('; ')).join(' | ')}
+Author brief (follow the lines that belong to this chapter): ${$('details').value}
+Style of this chapter: ${ch.style}. Make it gripping for a general reader: open with a concrete scene, question or surprising fact, use short paragraphs, simple words and vivid examples, and vary sentence rhythm. Label imagined scenes as imagined.
 Rules: write entirely in ${lang} with correct spelling and grammar; re-read and fix wrong words before answering. 900-1200 words. New information in every paragraph. No repeated openings, no summary endings, no invented quotes, numbers or sources. Label legend or belief as such. No copyright notices, disclaimers or AI remarks.
 JSON: {"sections":[{"heading":"","paragraphs":[""]}],"covered":["short point"]}`,{writer:true});
  if(id!=run)return;
  for(const s of d.sections){const ps=unique(s.paragraphs);if(ps.length)ch.sections.push({heading:s.heading,paragraphs:ps})}
- ch.covered.push(...(d.covered||[]))}
+ ch.covered.push(...(d.covered||[]));save()}
 
 function paginate(){
  const [w,h]=$('size').value.split('x');
@@ -111,26 +124,37 @@ function paginate(){
  S.pages=book.children.length;book.style.zoom='';return S.pages}
 
 $('gen').onclick=async()=>{
- const id=++run;S=fresh();$('book').innerHTML='';$('report').textContent='';S.title=$('title').value.trim();if(!S.title)return say('पहले title लिखें');
- const lang=$('lang').value;$('gen').disabled=true;
- try{step(0);say('इंटरनेट से रिसर्च…');
-  S.research=await json(`Research the topic "${S.title}" with web search. Notes: ${$('details').value}. Cover public/social narrative, historical, scriptural or scientific record, myth vs fact, audience interest. Give at least 40 distinct facts with source names.
-JSON: {"narrative":[],"myth_vs_fact":[],"audience":[],"facts":[""]}`,{search:true});
-  if(id!=run)return;step(1);say('तथ्यों की जाँच…');
-  const v=await json(`Verify each of these claims about "${S.title}" with web search. Drop unsupported ones; label legend or belief as such. ${JSON.stringify(S.research.facts)}
+ const id=++run;const typed=$('title').value.trim();if(!typed)return say('पहले title लिखें');
+ const resume=S.chapters.length&&(S.typed||S.title)==typed&&!S.done&&S.details==$('details').value&&S.lang==$('lang').value;
+ if(!resume){S=fresh();S.details=$('details').value;S.lang=$('lang').value;$('book').innerHTML='';$('report').textContent='';S.title=S.typed=typed}
+ const lang=$('lang').value;$('gen').disabled=true;await hold();
+ try{
+  if(!resume){
+   step(0);prog(5);say('इंटरनेट से रिसर्च…');
+   S.research=await json(`Research the topic "${S.title}" with web search. Author brief (every line is a requirement; research EACH line separately): ${$('details').value}. First silently fix spelling, grammar and obvious mistakes in the title and brief without changing the meaning, and return the fixed title. Cover social media trends and questions people ask, public narrative, historical, scriptural or scientific record, myth vs fact, audience interest. Give at least 40 distinct facts with source names.
+JSON: {"title":"","narrative":[],"myth_vs_fact":[],"audience":[],"facts":[""]}`,{search:true});
+   if(id!=run)return;S.title=S.research.title||S.title;step(1);prog(10);say('तथ्यों की जाँच…');
+   const v=await json(`Verify each of these claims about "${S.title}" with web search. Drop unsupported ones; label legend or belief as such. ${JSON.stringify(S.research.facts)}
 JSON: {"facts":[""]}`,{search:true});
-  if(id!=run)return;if(!v.facts?.length)throw Error('कोई तथ्य पक्का नहीं हुआ');S.research.facts=v.facts;step(2);say('Chapter blueprint…');
-  const plan=await json(`Plan a ${TARGET}-page ${lang} book "${S.title}" from this research: ${JSON.stringify(S.research)}. Notes: ${$('details').value}.
-14 chapters (first is a preface), each with a clearly different angle, 4 non-overlapping subtopics, and its own facts (no fact in two chapters). Correct ${lang} titles.
-JSON: {"chapters":[{"title":"","subtopics":[""],"facts":[""]}]}`);
-  if(id!=run)return;S.chapters=plan.chapters.map(c=>({...c,sections:[],covered:[]}));step(3);
-  for(const [i,c] of S.chapters.entries()){for(let j=0;j<c.subtopics.length;j+=2){say(`Chapter ${i+1}/${S.chapters.length} लिख रहा है…`);await write(c,c.subtopics.slice(j,j+2).join('; '),lang,id);if(id!=run)return}}
-  await document.fonts.ready;step(4);
-  for(let n=0;n<30&&paginate()<TARGET;n++){const c=S.chapters[n%S.chapters.length];say(`${S.pages}/${TARGET} पेज, नई सामग्री जोड़ रहा है…`);await write(c,'a new angle not yet covered: examples, context or analysis',lang,id);if(id!=run)return}
-  step(6);say(`तैयार: ${paginate()} पेज। हटाए गए दोहराव: ${S.removed}`);
- }catch(e){if(id==run)say('रुक गया: '+e.message)}finally{if(id==run)$('gen').disabled=false}};
+   if(id!=run)return;if(!v.facts?.length)throw Error('कोई तथ्य पक्का नहीं हुआ');S.research.facts=v.facts;step(2);prog(15);say('Chapter blueprint…');
+   const plan=await json(`Plan a ${TARGET}-page ${lang} book "${S.title}" from this research: ${JSON.stringify(S.research)}. Notes: ${$('details').value}.
+14 chapters (first is a preface), each with a clearly different angle, 4 non-overlapping subtopics, and its own facts (no fact in two chapters). Correct ${lang} titles. Every line of this author brief must be assigned to exactly one chapter's subtopics: ${$('details').value}. Order the chapters so curiosity builds. Give each chapter a different style: story, question and answer, myth vs record, case study, practical steps, timeline or comparison.
+JSON: {"chapters":[{"title":"","style":"","subtopics":[""],"facts":[""]}]}`);
+   if(id!=run)return;S.chapters=plan.chapters.map(c=>({...c,sections:[],covered:[],next:0}));save()
+  }else{rebuildSeen();say('पिछली जगह से आगे बढ़ रहा है…')}
+  step(3);
+  await document.fonts.ready;prog();
+  await pool(S.chapters,async c=>{c.next=c.next||0;
+   while(c.next<c.subtopics.length){if(id!=run)return;say('तीन chapters एक साथ लिखे जा रहे हैं…');await write(c,c.subtopics.slice(c.next,c.next+2).join('; '),lang,id);if(id!=run)return;c.next+=2;save();prog()}});
+  if(id!=run)return;step(4);
+  while((S.extra||0)<36&&paginate()<TARGET){const n=S.extra||0;prog();say('बाकी पेज भरे जा रहे हैं…');
+   await pool([0,1,2].map(k=>S.chapters[(n+k)%S.chapters.length]),c=>write(c,'a new angle not yet covered: examples, context or analysis',lang,id));if(id!=run)return;S.extra=n+3;save()}
+  prog();
+  S.done=true;save();step(6);say(`तैयार: ${paginate()} पेज। हटाए गए दोहराव: ${S.removed}`);
+ }catch(e){if(id==run)say('रुक गया: '+e.message+'\nआपका काम सेव है। Generate दबाने पर वहीं से आगे चलेगा।')}
+ finally{release();if(id==run)$('gen').disabled=false}};
 
-$('reset').onclick=()=>{run++;S=fresh();$('book').innerHTML='';$('view').style.display='none';$('title').value=$('details').value='';$('report').textContent='';$('gen').disabled=false;step(-1);say('पिछली किताब का data साफ़ हो गया')};
+$('reset').onclick=()=>{run++;S=fresh();try{localStorage.removeItem(KEY)}catch{};release();$('book').innerHTML='';$('view').style.display='none';$('title').value=$('details').value='';$('report').textContent='';$('gen').disabled=false;step(-1);prog(0);say('पिछली किताब का data साफ़ हो गया')};
 $('prev').onclick=async()=>{if(!S.chapters.length)return say('पहले Generate करें');await document.fonts.ready;say(paginate()+' पेज');$('view').scrollIntoView()};
 $('down').onclick=async()=>{if(!S.chapters.length)return say('पहले Generate करें');await document.fonts.ready;$('down').textContent=`Download PDF (${paginate()} पेज)`;print()};
 [...$('models').children].forEach(b=>b.onclick=()=>{W=b.textContent;[...$('models').children].forEach(x=>x.className=x==b?'sel':'')});
@@ -140,4 +164,8 @@ $('kdp').onclick=async()=>{if(!S.chapters.length)return say('पहले Genera
 Title: ${S.title}. Text: ${JSON.stringify(S.chapters.map(c=>({t:c.title,s:c.sections}))).slice(0,150000)}
 JSON: {"risks":[""],"fixes":[""]}`,{search:true});
  $('report').textContent=`पेज: ${paginate()}\nTrim: ${$('size').value} in, margins 0.5–0.7 in\nTOC: है\nहटाए गए दोहराव: ${S.removed}\n\nजोखिम:\n• ${r.risks.join('\n• ')}\n\nसुधार:\n• ${r.fixes.join('\n• ')}`;say('')}catch(e){say(e.message)}};
+
+try{const o=JSON.parse(localStorage[KEY]||'null');if(o&&o.chapters?.length){S={...fresh(),...o};$('title').value=S.title;$('details').value=S.details||'';if(S.lang)$('lang').value=S.lang;if(S.size)$('size').value=S.size;rebuildSeen();document.fonts.ready.then(()=>prog());
+ const n=S.chapters.filter(c=>c.sections.length).length;step(S.done?6:3);
+ say(S.done?'पिछली किताब तैयार है। Preview PDF दबाएँ।':`पिछला काम सेव है (${n}/${S.chapters.length} chapters)। Generate दबाने पर वहीं से आगे चलेगा।`)}}catch{}
 </script></body></html>
